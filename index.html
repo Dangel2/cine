@@ -62,6 +62,27 @@ input:focus{border-color:rgba(46,230,197,.5);box-shadow:0 0 0 3px rgba(46,230,19
 .or{display:flex;align-items:center;gap:12px;margin:18px 0;color:var(--muted);font-size:12px}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 .hint{color:var(--muted);font-size:12.5px;margin:16px 0 0;line-height:1.5}
+.step-indicator{display:flex;align-items:center;gap:12px;width:90px;margin:0 0 24px}
+.step-indicator i{height:1px;background:var(--line);flex:1}
+.step{width:27px;height:27px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);color:var(--muted);font-size:12px}
+.step.active{background:rgba(46,230,197,.14);border-color:var(--acc);color:var(--acc)}
+.step-panel{animation:stepIn .28s ease both}
+@keyframes stepIn{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+.back-link{display:block;margin:16px auto 0;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
+.code-card{text-align:center}
+.code-card label{text-align:center}
+.room-code{font-size:clamp(30px,8vw,42px);font-weight:700;letter-spacing:.22em;color:var(--acc);padding:14px 0 20px;font-variant-numeric:tabular-nums}
+.code-card .btn.primary{width:100%}
+
+.card .or{margin:20px 0}
+.movie-icon{width:54px;height:54px;border-radius:17px;display:grid;place-items:center;background:rgba(46,230,197,.1);border:1px solid rgba(46,230,197,.2);color:var(--acc);font-size:22px}
+.placeholder h2{margin:0;font-size:20px;font-weight:600}
+.upload-controls{width:min(100%,360px)}
+.upload-controls .btn.primary{width:100%}
+.waiting-note{padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);max-width:320px}
+#hostUpload .or{width:100%}
+
+[hidden]{display:none !important}
 .room{display:grid;grid-template-columns:1fr 320px;gap:18px;max-width:1280px;margin:0 auto}
 .stage{position:relative;border-radius:var(--r);overflow:hidden;border:1px solid var(--line);background:#000}
 .stage video{display:block;width:100%;aspect-ratio:16/9;background:#000}
@@ -96,23 +117,43 @@ input:focus{border-color:rgba(46,230,197,.5);box-shadow:0 0 0 3px rgba(46,230,19
 
 <main>
   <section id="lobby" class="lobby">
-    <h1>Vean algo juntos,<br><em>a la misma vez.</em></h1>
-    <p class="sub">Una sala privada para sincronizar la reproducción. Uno manda, el otro sigue. Sin cuentas, sin instalar nada.</p>
-    <div class="card">
-      <div class="field">
-        <label for="name">Tu nombre</label>
-        <input id="name" maxlength="18" placeholder="Cómo te verá la otra persona" />
-      </div>
-      <div class="field">
-        <label for="code">Código de sala</label>
-        <div class="row">
-          <input id="code" maxlength="6" placeholder="EJ: K3M9QZ" autocapitalize="characters" />
-          <button class="btn ghost" id="joinBtn">Entrar</button>
+    <div class="step-indicator"><span class="step active" id="stepDot1">1</span><i></i><span class="step" id="stepDot2">2</span></div>
+    <div id="nameStep" class="step-panel">
+      <h1>Una película,<br><em>dos lugares.</em></h1>
+      <p class="sub">Preparen las palomitas. Primero, dinos cómo te llamas.</p>
+      <div class="card">
+        <div class="field">
+          <label for="name">¿Cómo te llamas?</label>
+          <input id="name" maxlength="18" placeholder="Escribe tu nombre" autocomplete="nickname" />
         </div>
+        <button class="btn primary" id="nextBtn">Continuar <span aria-hidden="true">→</span></button>
+        <p class="hint">Tu nombre aparecerá dentro de la sala.</p>
       </div>
-      <div class="or"><span>o</span></div>
-      <button class="btn primary" id="createBtn">Crear una sala nueva</button>
-      <p class="hint">Comparte el código o el enlace. Funciona con dos personas a la vez que tengan el mismo archivo de película.</p>
+    </div>
+    <div id="roomStep" class="step-panel" hidden>
+      <h1>¿Qué hacemos<br><em>esta noche?</em></h1>
+      <p class="sub">Crea una sala para invitar a alguien o entra con su código.</p>
+      <div class="card">
+        <button class="btn primary" id="createBtn">＋ Crear una sala</button>
+        <div class="or"><span>o entra a una sala</span></div>
+        <div class="field">
+          <label for="code">Código de sala</label>
+          <input id="code" maxlength="6" placeholder="Ej. K3M9QZ" autocapitalize="characters" />
+        </div>
+        <button class="btn ghost" id="joinBtn" style="width:100%">Entrar a la sala →</button>
+        <button class="back-link" id="backBtn" type="button">← Volver</button>
+      </div>
+    </div>
+    <div id="createdStep" class="step-panel" hidden>
+      <h1>¡Sala <em>creada!</em></h1>
+      <p class="sub">Comparte este código con la persona con quien verás la película.</p>
+      <div class="card code-card">
+        <label>Tu código de sala</label>
+        <div class="room-code" id="createdCode">------</div>
+        <button class="btn primary" id="copyCodeBtn">Copiar código</button>
+        <p class="hint">Comparte únicamente este código. La otra persona lo introduce para entrar.</p>
+        <button class="btn ghost" id="enterRoomBtn" style="width:100%;margin-top:16px">Entrar a mi sala →</button>
+      </div>
     </div>
   </section>
 
@@ -121,19 +162,26 @@ input:focus{border-color:rgba(46,230,197,.5);box-shadow:0 0 0 3px rgba(46,230,19
       <div class="stage">
         <video id="video" playsinline preload="metadata"></video>
         <div id="placeholder" class="placeholder">
-          <p>Carga la misma película en ambos lados</p>
-          <label class="btn primary" for="file">Elegir archivo</label>
-          <input id="file" type="file" accept="video/*" hidden />
-          <div class="row">
-            <input id="url" placeholder="o pega un enlace directo .mp4" />
-            <button class="btn ghost" id="urlBtn">Cargar</button>
+          <div class="movie-icon">▶</div>
+          <h2 id="placeholderTitle">La sala está lista</h2>
+          <p id="placeholderText">El anfitrión todavía no ha cargado la película.</p>
+          <div id="hostUpload" class="upload-controls" hidden>
+            <label class="btn primary" for="file">＋ Elegir película</label>
+            <input id="file" type="file" accept="video/*" hidden />
+            <div class="or"><span>o usa un enlace directo</span></div>
+            <div class="row">
+              <input id="url" placeholder="Enlace directo .mp4" />
+              <button class="btn ghost" id="urlBtn">Cargar</button>
+            </div>
           </div>
+          <p id="guestWaiting" class="waiting-note" hidden>Cuando el anfitrión inicie la película, aparecerá aquí.</p>
         </div>
       </div>
       <div class="bar">
         <span id="role" class="pill"></span>
         <span id="fileLabel" class="muted small">sin archivo</span>
-        <button class="btn ghost small" id="copyBtn">Copiar enlace</button>
+        <span class="pill" id="roomCodeBadge">------</span>
+        <button class="btn ghost small" id="copyBtn">Copiar código</button>
         <button class="btn ghost small" id="leaveBtn">Salir</button>
       </div>
     </div>
@@ -167,21 +215,74 @@ function gen(){ let s=''; for(let i=0;i<6;i++) s+=ALPHA[Math.floor(Math.random()
 const t = k => `venicecine/${S.room}/${k}`;
 function pub(k, obj){ if(!S.client || !S.client.connected) return; S.client.publish(t(k), JSON.stringify({...obj, id:S.myId, n:S.name})); }
 
-$('#createBtn').onclick = () => { const n=$('#name').value.trim(); if(!n) return toast('Pon tu nombre primero'); start(gen(), n, true); };
+$('#nextBtn').onclick = () => {
+  const n = $('#name').value.trim();
+  if(!n) return toast('Escribe tu nombre para continuar');
+  S.name = n;
+  $('#nameStep').hidden = true;
+  $('#roomStep').hidden = false;
+  $('#stepDot1').classList.remove('active');
+  $('#stepDot2').classList.add('active');
+};
+$('#name').addEventListener('keydown', e => { if(e.key === 'Enter') $('#nextBtn').click(); });
+$('#backBtn').onclick = () => {
+  $('#roomStep').hidden = true;
+  $('#nameStep').hidden = false;
+  $('#stepDot2').classList.remove('active');
+  $('#stepDot1').classList.add('active');
+};
+$('#createBtn').onclick = () => {
+  const n = S.name || $('#name').value.trim();
+  if(!n) return toast('Escribe tu nombre primero');
+  S.room = gen();
+  S.name = n;
+  S.isHost = true;
+  $('#roomStep').hidden = true;
+  $('#createdStep').hidden = false;
+  $('#stepDot2').classList.remove('active');
+  $('#createdCode').textContent = S.room;
+  try{ history.replaceState(null,'','?sala='+S.room); }catch(e){}
+};
 $('#joinBtn').onclick = () => {
-  const n=$('#name').value.trim(), c=$('#code').value.trim().toUpperCase();
-  if(!n) return toast('Pon tu nombre primero');
+  const n = S.name || $('#name').value.trim(), c = $('#code').value.trim().toUpperCase();
+  if(!n) return toast('Escribe tu nombre primero');
   if(c.length<4) return toast('Ese código no parece válido');
   start(c, n, false);
+};
+$('#copyCodeBtn').onclick = async () => {
+  const code = S.room;
+  try {
+    await navigator.clipboard.writeText(code);
+    toast('Código copiado');
+  } catch(e) {
+    const temp = document.createElement('textarea');
+    temp.value = code;
+    temp.style.position = 'fixed';
+    temp.style.opacity = '0';
+    document.body.appendChild(temp);
+    temp.select();
+    try { document.execCommand('copy'); toast('Código copiado'); }
+    catch(err) { toast('Tu código es: ' + code, 5000); }
+    temp.remove();
+  }
+};
+$('#enterRoomBtn').onclick = () => {
+  $('#createdStep').hidden = true;
+  start(S.room, S.name, true);
 };
 
 function start(room, name, host){
   S.room=room; S.name=name; S.isHost=host;
   $('#lobby').hidden=true; $('#room').hidden=false;
   try{ history.replaceState(null,'','?sala='+room); }catch(e){}
-  $('#role').textContent = host ? 'Anfitrión' : 'Invitado';
+  $('#role').textContent = host ? 'Anfitrión · controla la película' : 'Invitado · modo espectador';
+  $('#roomCodeBadge').textContent = room;
   $('#role').classList.toggle('acc', host);
   video.controls = host;
+  $('#hostUpload').hidden = !host;
+  $('#guestWaiting').hidden = host;
+  $('#placeholderTitle').textContent = host ? 'Tu sala está lista' : 'Esperando al anfitrión';
+  $('#placeholderText').textContent = host ? 'Elige la película que van a ver.' : 'El anfitrión debe iniciar la película.';
   connect();
   setInterval(()=>pub('presence',{a:'hi', host:S.isHost}), 6000);
   if(host) setInterval(()=>{ if(!video.paused && video.readyState>2) pub('sync',{a:'tick', t:video.currentTime}); }, 2500);
@@ -226,6 +327,7 @@ video.addEventListener('seeked', ()=>{
 });
 
 $('#file').onchange = e => {
+  if(!S.isHost) return toast('Solo el anfitrión puede cargar la película');
   const f = e.target.files[0]; if(!f) return;
   if(video.src) URL.revokeObjectURL(video.src);
   video.src = URL.createObjectURL(f);
@@ -235,6 +337,7 @@ $('#file').onchange = e => {
   toast('Archivo cargado');
 };
 $('#urlBtn').onclick = () => {
+  if(!S.isHost) return toast('Solo el anfitrión puede cargar la película');
   const u = $('#url').value.trim(); if(!u) return toast('Pega un enlace primero');
   video.src = u; $('#placeholder').hidden = true;
   $('#fileLabel').textContent = u.split('/').pop().slice(0,32);
@@ -266,9 +369,13 @@ function renderMembers(){
 }
 
 $('#libre').onchange = e => { S.libre = e.target.checked; video.controls = S.isHost || S.libre; toast(S.libre ? 'Ambos pueden controlar' : 'Solo el anfitrión controla'); };
-$('#copyBtn').onclick = () => {
-  const link = location.origin + location.pathname + '?sala=' + S.room;
-  navigator.clipboard?.writeText(link).then(()=>toast('Enlace copiado')).catch(()=>toast(link));
+$('#copyBtn').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(S.room);
+    toast('Código copiado');
+  } catch(e) {
+    toast('Código de sala: ' + S.room, 5000);
+  }
 };
 $('#leaveBtn').onclick = () => { pub('presence',{a:'bye'}); location.href = location.pathname; };
 window.addEventListener('beforeunload', ()=> pub('presence',{a:'bye'}));
