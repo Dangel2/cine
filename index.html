@@ -53,7 +53,7 @@ input:focus{border-color:rgba(46,230,197,.5);box-shadow:0 0 0 3px rgba(46,230,19
 .row{display:flex;gap:9px}
 .row input{flex:1;min-width:0}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 18px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);font:inherit;font-weight:500;font-size:14px;cursor:pointer;transition:.18s;white-space:nowrap}
-.btn:hover{background:rgba(255,255,255,.12)}
+.btn:hover{background:rgba(255,255,255,.12)}\n.btn:disabled{opacity:.55;cursor:wait}
 .btn.primary{background:linear-gradient(135deg,var(--acc),#19b8a4);color:#04110f;border:none;font-weight:600;width:100%}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.small{padding:8px 13px;font-size:12.5px;border-radius:10px}
@@ -213,7 +213,16 @@ function toast(t, ms=2600){ const el=$('#toast'); el.textContent=t; el.classList
 function setNet(txt, ok){ const el=$('#net'); el.textContent=txt; el.classList.toggle('ok', !!ok); }
 function gen(){ let s=''; for(let i=0;i<6;i++) s+=ALPHA[Math.floor(Math.random()*ALPHA.length)]; return s; }
 const t = k => `venicecine/${S.room}/${k}`;
-function pub(k, obj){ if(!S.client || !S.client.connected) return; S.client.publish(t(k), JSON.stringify({...obj, id:S.myId, n:S.name})); }
+function pub(k, obj, callback){
+  if(!S.client || !S.client.connected){
+    if(callback) callback(new Error('Sin conexión'));
+    return false;
+  }
+  S.client.publish(t(k), JSON.stringify({...obj, id:S.myId, n:S.name}), {qos:1}, err => {
+    if(callback) callback(err || null);
+  });
+  return true;
+}
 
 $('#nextBtn').onclick = () => {
   const n = $('#name').value.trim();
@@ -243,11 +252,27 @@ $('#createBtn').onclick = () => {
   $('#createdCode').textContent = S.room;
   try{ history.replaceState(null,'','?sala='+S.room); }catch(e){}
 };
-$('#joinBtn').onclick = () => {
-  const n = S.name || $('#name').value.trim(), c = $('#code').value.trim().toUpperCase();
+$('#joinBtn').onclick = async () => {
+  const n = S.name || $('#name').value.trim();
+  const c = $('#code').value.trim().toUpperCase();
   if(!n) return toast('Escribe tu nombre primero');
-  if(c.length<4) return toast('Ese código no parece válido');
-  start(c, n, false);
+  if(!/^[A-Z0-9]{6}$/.test(c)) return toast('El código debe tener 6 caracteres');
+  const btn = $('#joinBtn');
+  btn.disabled = true;
+  btn.textContent = 'Comprobando sala…';
+  try{
+    const exists = await checkRoomExists(c);
+    if(!exists){
+      toast('Esta sala no existe o el anfitrión no está conectado');
+      return;
+    }
+    start(c, n, false);
+  }catch(e){
+    toast('No se pudo comprobar la sala. Inténtalo de nuevo.');
+  }finally{
+    btn.disabled = false;
+    btn.textContent = 'Entrar a la sala →';
+  }
 };
 $('#copyCodeBtn').onclick = async () => {
   const code = S.room;
@@ -273,6 +298,9 @@ $('#enterRoomBtn').onclick = () => {
 
 function start(room, name, host){
   S.room=room; S.name=name; S.isHost=host;
+  $('#log').innerHTML='';
+  $('#members').innerHTML='';
+  S.members.clear();
   $('#lobby').hidden=true; $('#room').hidden=false;
   try{ history.replaceState(null,'','?sala='+room); }catch(e){}
   $('#role').textContent = host ? 'Anfitrión · controla la película' : 'Invitado · modo espectador';
@@ -291,21 +319,84 @@ function start(room, name, host){
 
 function connect(){
   S.myId = 'vc_'+Math.random().toString(16).slice(2,10);
-  S.client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {clientId:S.myId, clean:true, reconnectPeriod:2500, connectTimeout:10000, keepalive:30});
-  S.client.on('connect', ()=>{ setNet('en línea', true); S.client.subscribe([t('sync'), t('chat'), t('presence')]); pub('presence',{a:'hi', host:S.isHost}); });
-  S.client.on('reconnect', ()=> setNet('reconectando'));
-  S.client.on('error', ()=> setNet('sin conexión'));
+  S.client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+    clientId:S.myId, clean:true, reconnectPeriod:2500, connectTimeout:10000, keepalive:30
+  });
+  S.client.on('connect', ()=>{
+    S.client.subscribe([t('sync'), t('chat'), t('presence')], {qos:1}, err=>{
+      if(err){ setNet('error de sala', false); toast('No se pudo conectar a la sala'); return; }
+      setNet('en línea', true);
+      pub('presence',{a:'hi', host:S.isHost});
+    });
+  });
+  S.client.on('reconnect', ()=> setNet('reconectando', false));
+  S.client.on('offline', ()=> setNet('sin conexión', false));
+  S.client.on('close', ()=> setNet('desconectado', false));
+  S.client.on('error', ()=> setNet('sin conexión', false));
   S.client.on('message', (topic, payload)=>{
-    let m; try{ m = JSON.parse(payload.toString()); }catch(e){ return; }
+    let m;
+    try{ m = JSON.parse(payload.toString()); }catch(e){ return; }
     const kind = topic.split('/').pop();
+
     if(kind==='presence'){
-      if(m.a==='bye'){ S.members.delete(m.id); return renderMembers(); }
-      S.members.set(m.id, {name:m.n, host:!!m.host, seen:Date.now()});
-      return renderMembers();
+      // A host answers room checks sent by people trying to join.
+      if(m.a==='probe' && S.isHost){
+        pub('presence',{a:'hi', host:true});
+        return;
+      }
+      if(m.a==='bye'){
+        S.members.delete(m.id);
+        renderMembers();
+        return;
+      }
+      if(m.id !== S.myId){
+        S.members.set(m.id, {name:m.n, host:!!m.host, seen:Date.now()});
+        renderMembers();
+      }
+      return;
     }
+
     if(m.id===S.myId) return;
-    if(kind==='chat') return addLog(m.n, m.m);
+    if(kind==='chat') return addLog(m.n || 'Invitado', m.m || '');
     if(kind==='sync') handleSync(m);
+  });
+}
+
+// Checks for an active host before allowing someone to enter a room.
+// The host responds to a short-lived presence probe; random room codes are rejected.
+function checkRoomExists(roomCode){
+  return new Promise(resolve=>{
+    const probeId = 'vc_check_'+Math.random().toString(16).slice(2,10);
+    const probe = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+      clientId:probeId, clean:true, reconnectPeriod:0, connectTimeout:7000, keepalive:15
+    });
+    let finished = false;
+    let timer;
+
+    const finish = exists=>{
+      if(finished) return;
+      finished = true;
+      clearTimeout(timer);
+      try{ probe.end(true); }catch(e){}
+      resolve(exists);
+    };
+
+    probe.on('connect', ()=>{
+      probe.subscribe(`venicecine/${roomCode}/presence`, {qos:1}, err=>{
+        if(err) return finish(false);
+        probe.publish(`venicecine/${roomCode}/presence`,
+          JSON.stringify({a:'probe', id:probeId, n:'Comprobación', host:false}),
+          {qos:1});
+        timer = setTimeout(()=>finish(false), 3500);
+      });
+    });
+    probe.on('message', (topic, payload)=>{
+      let m;
+      try{ m = JSON.parse(payload.toString()); }catch(e){ return; }
+      if(m.id !== probeId && m.a==='hi' && m.host===true) finish(true);
+    });
+    probe.on('error', ()=>finish(false));
+    probe.on('close', ()=>{ if(!finished) finish(false); });
   });
 }
 
@@ -346,8 +437,24 @@ $('#urlBtn').onclick = () => {
 
 $('#chatForm').onsubmit = e => {
   e.preventDefault();
-  const m = $('#msg').value.trim(); if(!m) return;
-  pub('chat',{m}); addLog('Tú', m); $('#msg').value='';
+  const m = $('#msg').value.trim();
+  if(!m) return;
+  if(!S.client || !S.client.connected){
+    toast('No hay conexión con la sala. Espera un momento.');
+    return;
+  }
+  const input = $('#msg');
+  const sendButton = $('#chatForm button');
+  sendButton.disabled = true;
+  pub('chat',{m}, err=>{
+    sendButton.disabled = false;
+    if(err){
+      toast('No se pudo enviar el mensaje');
+      return;
+    }
+    addLog('Tú', m);
+    input.value='';
+  });
 };
 function addLog(who, text){
   const li=document.createElement('li');
